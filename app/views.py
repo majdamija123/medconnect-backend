@@ -11,16 +11,17 @@ from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
+from django.db.models import Q
 from .models import (
     User, PatientProfile, DoctorProfile, MedicalDocument,
-    Appointment, MedicalRecord
+    Appointment, MedicalRecord, Conversation, Message
 )
 from .serializers import (
     UserSerializer, PatientProfileSerializer, DoctorProfileSerializer,
     RegisterPatientSerializer, LoginSerializer, PatientDashboardSerializer,
     MedicalDocumentSerializer, RegisterDoctorSerializer,
     AppointmentSerializer, CreateAppointmentSerializer,
-    MedicalRecordSerializer
+    MedicalRecordSerializer, ConversationSerializer, MessageSerializer
 )
 from .permissions import IsAgentOrSuperAdmin
 
@@ -515,3 +516,82 @@ class PatientMedicalRecordView(APIView):
             "consultations": consultations,
             "documents": documents_data
         })
+
+# ✅ Messaging ViewSets
+class ConversationViewSet(viewsets.ModelViewSet):
+    serializer_class = ConversationSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.is_patient():
+            return Conversation.objects.filter(patient=user)
+        elif user.is_doctor():
+            return Conversation.objects.filter(doctor=user)
+        return Conversation.objects.none()
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        doctor = serializer.validated_data['doctor']
+        patient = request.user
+        
+        if not patient.is_patient():
+             return Response({"error": "Seuls les patients peuvent initier une conversation."}, status=status.HTTP_403_FORBIDDEN)
+
+        conversation, created = Conversation.objects.get_or_create(patient=patient, doctor=doctor)
+        
+        # Si la conversation existait déjà, on renvoie ses données
+        return Response(ConversationSerializer(conversation, context={'request': request}).data, status=status.HTTP_200_OK if not created else status.HTTP_201_CREATED)
+
+    def perform_create(self, serializer):
+        # This is bypassed by overriding create, but kept for safety or if logic moves back
+        pass
+
+    @action(detail=True, methods=['get'])
+    def messages(self, request, pk=None):
+        conversation = self.get_object()
+        messages = conversation.messages.all()
+        serializer = MessageSerializer(messages, many=True, context={'request': request})
+        return Response(serializer.data)
+
+class MessageViewSet(viewsets.ModelViewSet):
+    serializer_class = MessageSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        return Message.objects.filter(
+            Q(conversation__patient=user) | Q(conversation__doctor=user)
+        )
+
+    def perform_create(self, serializer):
+        conversation = serializer.validated_data['conversation']
+        user = self.request.user
+        
+        if user != conversation.patient and user != conversation.doctor:
+             raise serializers.ValidationError("Vous ne faites pas partie de cette conversation.")
+        
+        serializer.save(sender=user)
+        conversation.last_message_at = timezone.now()
+        conversation.save()
+
+    @action(detail=False, methods=['get'], url_path='unread-count')
+    def unread_count(self, request):
+        user = request.user
+        count = Message.objects.filter(
+            (Q(conversation__patient=user) | Q(conversation__doctor=user)) & 
+            ~Q(sender=user) & 
+            Q(is_read=False)
+        ).count()
+        return Response({'unread_count': count})
+
+    @action(detail=True, methods=['patch'], url_path='read')
+    def mark_read(self, request, pk=None):
+        message = self.get_object()
+        if request.user != message.sender and not message.is_read:
+            message.is_read = True
+            message.read_at = timezone.now()
+            message.save()
+        return Response({'status': 'marked as read'})

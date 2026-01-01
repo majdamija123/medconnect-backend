@@ -4,6 +4,7 @@ from .views import (
     AuthViewSet, UserAdminViewSet, PatientViewSet, AppointmentViewSet,
     PatientDashboardView, DoctorViewSet, PatientProfileView, MedicalDocumentViewSet,
     MedicalRecordViewSet, PatientMedicalRecordView, DoctorDashboardAPIView,
+    ConversationViewSet, MessageViewSet
 )
 
 router = DefaultRouter()
@@ -14,6 +15,8 @@ router.register(r'doctors', DoctorViewSet, basename='doctor')
 router.register(r'appointments', AppointmentViewSet, basename='appointment')
 router.register(r'patient/documents', MedicalDocumentViewSet, basename='patient-documents')
 router.register(r'medical-records', MedicalRecordViewSet, basename='medical-record')
+router.register(r'conversations', ConversationViewSet, basename='conversation')
+router.register(r'messages', MessageViewSet, basename='message')
 
 urlpatterns = [
     # ✅ ROUTES API UNIQUEMENT

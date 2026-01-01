@@ -189,3 +189,34 @@ class MedicalDocument(models.Model):
 
     def __str__(self):
         return f"{self.title} - {self.patient.user.get_full_name()}"
+
+
+# Modèle pour les conversations
+class Conversation(models.Model):
+    patient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='conversations_as_patient', limit_choices_to={'role': User.Roles.PATIENT})
+    doctor = models.ForeignKey(User, on_delete=models.CASCADE, related_name='conversations_as_doctor', limit_choices_to={'role': User.Roles.DOCTOR})
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_message_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-last_message_at']
+        unique_together = ('patient', 'doctor')
+
+    def __str__(self):
+        return f"Conversation: {self.patient.get_full_name()} & {self.doctor.get_full_name()}"
+
+# Modèle pour les messages
+class Message(models.Model):
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='messages')
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_messages')
+    content = models.TextField(blank=True, null=True)
+    file = models.FileField(upload_to='chat_files/', blank=True, null=True)
+    is_read = models.BooleanField(default=False)
+    sent_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['sent_at']
+
+    def __str__(self):
+        return f"Message from {self.sender.username} at {self.sent_at}"

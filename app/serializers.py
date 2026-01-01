@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
-from .models import User, PatientProfile, DoctorProfile, Appointment, Notification, MedicalDocument, MedicalRecord
+from .models import User, PatientProfile, DoctorProfile, Appointment, Notification, MedicalDocument, MedicalRecord, Conversation, Message
 from django.utils import timezone
 
 class UserSerializer(serializers.ModelSerializer):
@@ -357,3 +357,47 @@ class PatientDashboardSerializer(serializers.Serializer):
     def get_recent_notifications(self, obj):
         notifications = Notification.objects.filter(user=obj).order_by('-date')[:5]
         return NotificationSerializer(notifications, many=True).data
+
+# Serializers pour la messagerie
+class MessageSerializer(serializers.ModelSerializer):
+    sender_name = serializers.CharField(source='sender.get_full_name', read_only=True)
+    sender_role = serializers.CharField(source='sender.role', read_only=True)
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Message
+        fields = ['id', 'conversation', 'sender', 'sender_name', 'sender_role', 'content', 'file', 'file_url', 'is_read', 'sent_at', 'read_at']
+        read_only_fields = ['id', 'sender', 'sent_at', 'read_at', 'file_url']
+
+    def get_file_url(self, obj):
+        if obj.file:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.file.url)
+            return obj.file.url
+        return None
+
+class ConversationSerializer(serializers.ModelSerializer):
+    patient_name = serializers.CharField(source='patient.get_full_name', read_only=True)
+    doctor_name = serializers.CharField(source='doctor.get_full_name', read_only=True)
+    last_message = serializers.SerializerMethodField()
+    unread_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Conversation
+        fields = ['id', 'patient', 'doctor', 'patient_name', 'doctor_name', 'created_at', 'last_message_at', 'last_message', 'unread_count']
+        read_only_fields = ['id', 'patient', 'created_at', 'last_message_at']
+
+    def get_last_message(self, obj):
+        last_msg = obj.messages.order_by('-sent_at').first()
+        if last_msg:
+             return MessageSerializer(last_msg, context=self.context).data
+        return None
+
+    def get_unread_count(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            # Count messages where I am NOT the sender and is_read=False
+            return obj.messages.exclude(sender=request.user).filter(is_read=False).count()
+        return 0
+
